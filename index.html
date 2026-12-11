@@ -1846,7 +1846,7 @@
 
           void main() {
             vec3 dir = normalize(vWorldPos);
-            float h = clamp(dir.y, 0.0, 1.0);
+            float h = clamp(dir.y, 0.0001, 1.0);
 
             vec3 horizonCol = vec3(0.06, 0.125, 0.27);
             vec3 zenithCol = vec3(0.008, 0.02, 0.065);
@@ -1869,7 +1869,7 @@
               col += mixAurora * curtain * fadeY * (0.56 + uBeat * 0.24);
             }
 
-            gl_FragColor = vec4(col, 1.0);
+            gl_FragColor = vec4(clamp(col, 0.0, 4.0), 1.0);
           }
         `
       })
@@ -2064,8 +2064,8 @@
         const y = pos.getY(i);
         const z = pos.getZ(i);
 
-        // vNorm: 0 at top of tier -> 1 at outer bottom hem
-        const vNorm = (height / 2 - y) / height;
+        // vNorm: strictly clamped to [0, 1] so float32 rounding on top ring (y ~= height/2) NEVER produces negative base in Math.pow -> NaN!
+        const vNorm = THREE.MathUtils.clamp((height / 2 - y) / height, 0, 1);
         const angle = Math.atan2(z, x);
 
         // Graceful ski-jump concave flare (curves outward near bough tips!)
@@ -2077,7 +2077,7 @@
         const secondaryWave = Math.sin(angle * lobes * 2 - phaseOffset * 0.7) * 0.35;
         const lobeFactor = (primaryWave + secondaryWave) * Math.pow(vNorm, 1.35);
 
-        const finalR = Math.max(0.04, baseR * (1 + lobeFactor * 0.14));
+        const finalR = Math.max(0.05, baseR * (1 + lobeFactor * 0.14));
         // Bough tips droop down gracefully while clefts tuck upward
         const droopY = y - primaryWave * Math.pow(vNorm, 1.6) * (height * 0.14) + Math.pow(vNorm, 3.0) * 0.12;
 
@@ -2341,11 +2341,13 @@
         void main() {
           float d = length(gl_PointCoord - vec2(0.5));
           if (d > 0.5) discard;
-          // Sharp pinpoint bulb core + soft warm halo
+          // Strictly positive base so D3D11/ANGLE 2x2 quad evaluation never produces NaN in UnrealBloomPass!
           float core = smoothstep(0.22, 0.0, d);
-          float halo = pow(1.0 - d * 2.0, 2.4);
-          vec3 col = vColor + vec3(core * 0.9);
-          gl_FragColor = vec4(col, (halo * 0.85 + core * 0.5) * vAlpha);
+          float radial = max(0.0001, 1.0 - d * 2.0);
+          float halo = pow(radial, 2.4);
+          vec3 col = clamp(vColor + vec3(core * 0.9), 0.0, 8.0);
+          float alpha = clamp((halo * 0.85 + core * 0.5) * vAlpha, 0.0, 1.0);
+          gl_FragColor = vec4(col, alpha);
         }
       `
     });
@@ -3459,7 +3461,7 @@
           pArr[k * 3 + 2] += v.z * dt;
         }
         b.geo.attributes.position.needsUpdate = true;
-        b.mat.opacity = Math.max(0, 1 - Math.pow(b.age / b.maxAge, 1.4));
+        b.mat.opacity = Math.max(0, 1 - Math.pow(THREE.MathUtils.clamp(b.age / b.maxAge, 0, 1), 1.4));
       }
 
       if (santaFlight.active) {
